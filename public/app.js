@@ -1,0 +1,192 @@
+const KINDS = [
+  ['schedules', 'Schedules'],
+  ['actions', 'Actions'],
+  ['health-rules', 'Health Rules'],
+  ['policies', 'Policies'],
+];
+const state = { sessionId: null, connected: { source: false, destination: false } };
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+async function api(method, url, body) {
+  const res = await fetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json', 'X-Session-Id': state.sessionId || '' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(json.error || `HTTP ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
+  return json;
+}
+
+function clientLog(level, msg) {
+  const log = $('#log');
+  if (log.classList.contains('muted')) { log.textContent = ''; log.classList.remove('muted'); }
+  const line = document.createElement('div');
+  line.className = level === 'error' ? 'err' : level === 'warn' ? 'warn' : '';
+  line.textContent = `${new Date().toLocaleTimeString()} [${level}] ${msg}`;
+  log.appendChild(line);
+  log.scrollTop = log.scrollHeight;
+}
+
+function fillApps(select, apps) {
+  select.innerHTML = apps
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((a) => `<option value="${a.id}">${esc(a.name)} (${a.id})</option>`)
+    .join('');
+  select.disabled = false;
+}
+
+function updateButtons() {
+  const both = state.connected.source && state.connected.destination;
+  $('#loadInv').disabled = !both;
+  $('#migrate').disabled = !both || !document.querySelector('#kinds input[type=checkbox]:checked');
+}
+
+document.querySelectorAll('[data-role]').forEach((card) => {
+  $('.save', card).addEventListener('click', async () => {
+    const role = card.dataset.role;
+    const body = {};
+    card.querySelectorAll('input').forEach((i) => (body[i.name] = i.value.trim()));
+    const status = $('.status', card);
+    try {
+      const { path } = await api('POST', `/api/config/${role}`, body);
+      status.className = 'status ok';
+      status.textContent = `Saved to ${path}`;
+      if (body.clientSecret) {
+        const s = $('input[name=clientSecret]', card);
+        s.value = '';
+        s.placeholder = '(saved in .env - leave blank to use)';
+      }
+      clientLog('info', `Saved ${role} connection details to .env`);
+    } catch (e) {
+      status.className = 'status err';
+      status.textContent = e.message;
+      clientLog('error', `Save ${role} failed: ${e.message}`);
+    }
+  });
+
+  $('.connect', card).addEventListener('click', async () => {
+    const role = card.dataset.role;
+    const body = {};
+    card.querySelectorAll('input').forEach((i) => (body[i.name] = i.value.trim()));
+    const status = $('.status', card);
+    status.className = 'status muted';
+    status.textContent = 'Connecting…';
+    try {
+      const { applications } = await api('POST', `/api/connect/${role}`, body);
+      state.connected[role] = true;
+      status.className = 'status ok';
+      status.textContent = `Connected - ${applications.length} application(s)`;
+      fillApps(role === 'source' ? $('#srcApp') : $('#dstApp'), applications);
+      clientLog('info', `Connected to ${role} controller ${body.url}`);
+    } catch (e) {
+      state.connected[role] = false;
+      status.className = 'status err';
+      status.textContent = e.message;
+      clientLog('error', `${role} connect failed: ${e.message}`);
+    }
+    updateButtons();
+  });
+});
+
+$('#loadInv').addEventListener('click', async () => {
+  const appId = $('#srcApp').value;
+  const box = $('#kinds');
+  box.innerHTML = '<span class="muted">Loading…</span>';
+  try {
+    const { inventory, errors } = await api('GET', `/api/inventory/source/${appId}`);
+    errors.forEach((e) => clientLog('error', `List ${e.kind}: ${e.message}`));
+    box.innerHTML = KINDS.map(([k, label]) => {
+      const items = inventory[k] || [];
+      return `<div class="kind" data-kind="${k}">
+        <h3>${label} (${items.length}) <a data-all>all</a></h3>
+        ${items.length ? items.map((i) => `<label><input type="checkbox" value="${i.id}" /> <span>${esc(i.name)}${i.enabled === false ? ' <span class="muted">(disabled)</span>' : ''}</span></label>`).join('') : '<span class="muted">None</span>'}
+      </div>`;
+    }).join('');
+    box.querySelectorAll('[data-all]').forEach((a) =>
+      a.addEventListener('click', () => {
+        const cbs = [...a.closest('.kind').querySelectorAll('input')];
+        const on = cbs.some((c) => !c.checked);
+        cbs.forEach((c) => (c.checked = on));
+        updateButtons();
+      })
+    );
+    box.addEventListener('change', updateButtons);
+  } catch (e) {
+    box.innerHTML = `<span class="err">${esc(e.message)}</span>`;
+    clientLog('error', `Load configuration failed: ${e.message}`);
+  }
+  updateButtons();
+});
+
+function renderJob(job) {
+  document.querySelectorAll('.step').forEach((s) => {
+    const p = s.dataset.phase;
+    $('.bar > div', s).style.width = `${job.progress[p]}%`;
+    s.classList.toggle('active', job.status === 'running' && job.phase === p);
+  });
+  const st = $('#jobStatus');
+  st.className = `status ${job.status === 'failed' ? 'err' : job.status === 'done' ? 'ok' : ''}`;
+  st.textContent = job.status === 'running' ? `Running: ${job.phase}…` : `Job ${job.status}`;
+
+  const cls = { created: 'ok', updated: 'ok', renamed: 'ok', skipped: 'warn', failed: 'err' };
+  $('#results').innerHTML = job.results
+    .map((r) => `<tr><td>${esc(r.kind)}</td><td>${esc(r.name)}</td><td class="${cls[r.action] || ''}">${esc(r.action)}</td><td>${esc(r.detail)}</td></tr>`)
+    .join('');
+
+  const log = $('#log');
+  log.classList.remove('muted');
+  log.innerHTML = job.log
+    .map((l) => `<div class="${l.level === 'error' ? 'err' : l.level === 'warn' ? 'warn' : ''}">${esc(l.time.slice(11, 19))} [${l.level}]${l.status ? ` [HTTP ${l.status}]` : ''} ${esc(l.message)}</div>`)
+    .join('');
+  log.scrollTop = log.scrollHeight;
+}
+
+$('#migrate').addEventListener('click', async () => {
+  const selection = {};
+  document.querySelectorAll('#kinds .kind').forEach((k) => {
+    selection[k.dataset.kind] = [...k.querySelectorAll('input:checked')].map((c) => Number(c.value));
+  });
+  const btn = $('#migrate');
+  btn.disabled = true;
+  try {
+    const { jobId } = await api('POST', '/api/migrate', {
+      srcAppId: $('#srcApp').value,
+      dstAppId: $('#dstApp').value,
+      selection,
+      conflict: $('#conflict').value,
+      renameSuffix: $('#suffix').value,
+      dryRun: $('#dryRun').checked,
+    });
+    const poll = async () => {
+      const job = await api('GET', `/api/jobs/${jobId}`);
+      renderJob(job);
+      if (job.status === 'running') setTimeout(poll, 700);
+      else updateButtons();
+    };
+    poll();
+  } catch (e) {
+    clientLog('error', `Migration start failed: ${e.message}`);
+    updateButtons();
+  }
+});
+
+(async () => {
+  const { sessionId } = await api('POST', '/api/session');
+  state.sessionId = sessionId;
+  try {
+    const saved = await api('GET', '/api/config');
+    for (const [role, cfg] of Object.entries(saved)) {
+      const card = document.querySelector(`[data-role="${role}"]`);
+      for (const f of ['url', 'account', 'clientName']) if (cfg[f]) $(`input[name=${f}]`, card).value = cfg[f];
+      if (cfg.hasSecret) $('input[name=clientSecret]', card).placeholder = '(saved in .env - leave blank to use)';
+    }
+  } catch (e) {
+    clientLog('warn', `Could not load saved connections: ${e.message}`);
+  }
+})();

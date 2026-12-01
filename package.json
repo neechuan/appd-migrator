@@ -1,0 +1,16 @@
+{
+  "name": "appd-migrator",
+  "version": "0.1.0",
+  "description": "Migrate AppDynamics alerting configuration (schedules, actions, health rules, policies) between Controllers",
+  "main": "server.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.19.2"
+  }
+}

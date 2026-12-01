@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>AppDynamics Config Migrator</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  :root { --bg:#0f1720; --card:#17212d; --line:#263445; --fg:#e6edf3; --muted:#8b9bb0; --accent:#049fd9; --ok:#3fb950; --warn:#d29922; --err:#f85149; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+  header { padding:16px 24px; border-bottom:1px solid var(--line); }
+  header h1 { margin:0; font-size:18px; }
+  header p { margin:4px 0 0; color:var(--muted); }
+  main { padding:20px 24px; display:grid; gap:16px; max-width:1200px; margin:auto; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:16px; }
+  .card h2 { margin:0 0 12px; font-size:15px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  label { display:block; font-size:12px; color:var(--muted); margin:8px 0 2px; }
+  input, select { width:100%; padding:7px 9px; background:#0c131b; color:var(--fg); border:1px solid var(--line); border-radius:5px; }
+  button { padding:8px 14px; background:var(--accent); color:#fff; border:0; border-radius:5px; cursor:pointer; font-weight:600; }
+  button:disabled { opacity:.4; cursor:not-allowed; }
+  button.secondary { background:#2b3a4d; }
+  .status { margin-top:8px; font-size:12px; }
+  .ok { color:var(--ok); } .warn { color:var(--warn); } .err { color:var(--err); }
+  .kinds { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; }
+  .kind { border:1px solid var(--line); border-radius:6px; padding:8px; max-height:280px; overflow:auto; }
+  .kind h3 { margin:0 0 6px; font-size:13px; display:flex; justify-content:space-between; align-items:center; }
+  .kind h3 a { font-size:11px; color:var(--accent); cursor:pointer; font-weight:400; }
+  .kind label { display:flex; gap:6px; color:var(--fg); font-size:12px; margin:2px 0; align-items:flex-start; }
+  .kind input { width:auto; margin-top:2px; }
+  .row { display:flex; gap:12px; align-items:end; flex-wrap:wrap; }
+  .row > div { flex:1; min-width:160px; }
+  .steps { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+  .bar { height:10px; background:#0c131b; border-radius:5px; overflow:hidden; border:1px solid var(--line); }
+  .bar > div { height:100%; width:0; background:var(--accent); transition:width .3s; }
+  .step.active .name { color:var(--accent); font-weight:600; }
+  table { width:100%; border-collapse:collapse; font-size:12px; }
+  th, td { text-align:left; padding:5px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  #log { font:12px ui-monospace, monospace; background:#0c131b; border:1px solid var(--line); border-radius:5px; padding:8px; max-height:260px; overflow:auto; white-space:pre-wrap; }
+  .muted { color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>AppDynamics Configuration Migrator</h1>
+  <p>Migrate schedules, actions, health rules and policies between Controllers via the Alert &amp; Respond REST API.</p>
+</header>
+<main>
+  <section class="grid2">
+    <div class="card" data-role="source">
+      <h2>1. Source Controller</h2>
+      <label>Controller URL</label><input name="url" placeholder="https://source.saas.appdynamics.com" />
+      <label>Account name</label><input name="account" placeholder="customer1" />
+      <label>API client name</label><input name="clientName" />
+      <label>Client secret</label><input name="clientSecret" type="password" />
+      <div style="margin-top:10px"><button class="connect">Connect</button> <button class="save secondary">Save to .env</button></div>
+      <div class="status muted">Not connected</div>
+    </div>
+    <div class="card" data-role="destination">
+      <h2>2. Destination Controller</h2>
+      <label>Controller URL</label><input name="url" placeholder="https://dest.saas.appdynamics.com" />
+      <label>Account name</label><input name="account" />
+      <label>API client name</label><input name="clientName" />
+      <label>Client secret</label><input name="clientSecret" type="password" />
+      <div style="margin-top:10px"><button class="connect">Connect</button> <button class="save secondary">Save to .env</button></div>
+      <div class="status muted">Not connected</div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>3. Select applications &amp; configuration</h2>
+    <div class="row">
+      <div><label>Source application</label><select id="srcApp" disabled></select></div>
+      <div><label>Destination application</label><select id="dstApp" disabled></select></div>
+      <div style="flex:0"><button id="loadInv" class="secondary" disabled>Load configuration</button></div>
+    </div>
+    <p class="muted" style="font-size:12px">Tiers, nodes and business transactions are created by agents and cannot be migrated via API. Make sure that entities referenced by health rules (by name) exist on the destination.</p>
+    <div class="kinds" id="kinds"></div>
+  </section>
+
+  <section class="card">
+    <h2>4. Migrate</h2>
+    <div class="row">
+      <div><label>If name already exists on destination</label>
+        <select id="conflict">
+          <option value="skip">Skip</option>
+          <option value="overwrite">Overwrite (PUT)</option>
+          <option value="rename">Create renamed copy</option>
+        </select></div>
+      <div><label>Rename suffix</label><input id="suffix" value=" (migrated)" /></div>
+      <div style="flex:0;white-space:nowrap"><label><input type="checkbox" id="dryRun" style="width:auto" /> Dry run</label></div>
+      <div style="flex:0"><button id="migrate" disabled>Start migration</button></div>
+    </div>
+    <div class="steps" style="margin-top:16px">
+      <div class="step" data-phase="extraction"><div class="name">Extraction</div><div class="bar"><div></div></div></div>
+      <div class="step" data-phase="transformation"><div class="name">Transformation</div><div class="bar"><div></div></div></div>
+      <div class="step" data-phase="deployment"><div class="name">Deployment</div><div class="bar"><div></div></div></div>
+    </div>
+    <div id="jobStatus" class="status"></div>
+  </section>
+
+  <section class="grid2">
+    <div class="card"><h2>Results</h2>
+      <table><thead><tr><th>Type</th><th>Name</th><th>Result</th><th>Detail</th></tr></thead><tbody id="results"></tbody></table>
+    </div>
+    <div class="card"><h2>Log</h2><div id="log" class="muted">No activity yet.</div></div>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
