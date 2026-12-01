@@ -3,7 +3,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { ControllerClient } = require('./lib/controller');
 const { ENV_PATH, getConnection, saveConnection } = require('./lib/envstore');
-const { KINDS, jobs, newJob, runMigration, errInfo } = require('./lib/migrate');
+const { KINDS, jobs, newJob, runMigration, listInventory, errInfo } = require('./lib/migrate');
 
 const app = express();
 app.use(express.json({ limit: '5mb' }));
@@ -85,7 +85,7 @@ app.get('/api/inventory/:role/:appId', async (req, res) => {
   const errors = [];
   for (const kind of KINDS) {
     try {
-      out[kind] = ((await client.list(req.params.appId, kind)) || []).map((x) => ({ id: x.id, name: x.name, enabled: x.enabled }));
+      out[kind] = await listInventory(client, req.params.appId, kind);
     } catch (e) {
       out[kind] = [];
       errors.push({ kind, ...errInfo(e) });

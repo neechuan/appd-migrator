@@ -22,7 +22,8 @@
   button.secondary { background:#2b3a4d; }
   .status { margin-top:8px; font-size:12px; }
   .ok { color:var(--ok); } .warn { color:var(--warn); } .err { color:var(--err); }
-  .kinds { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; }
+  .kinds { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+  .kind .detail { font-size:11px; }
   .kind { border:1px solid var(--line); border-radius:6px; padding:8px; max-height:280px; overflow:auto; }
   .kind h3 { margin:0 0 6px; font-size:13px; display:flex; justify-content:space-between; align-items:center; }
   .kind h3 a { font-size:11px; color:var(--accent); cursor:pointer; font-weight:400; }
@@ -43,7 +44,7 @@
 <body>
 <header>
   <h1>AppDynamics Configuration Migrator</h1>
-  <p>Migrate schedules, actions, health rules and policies between Controllers via the Alert &amp; Respond REST API.</p>
+  <p>Migrate transaction detection rules (auto discovery and custom match) and alerting configuration (schedules, actions, health rules, policies) between Controllers.</p>
 </header>
 <main>
   <section class="grid2">
@@ -74,7 +75,7 @@
       <div><label>Destination application</label><select id="dstApp" disabled></select></div>
       <div style="flex:0"><button id="loadInv" class="secondary" disabled>Load configuration</button></div>
     </div>
-    <p class="muted" style="font-size:12px">Tiers, nodes and business transactions are created by agents and cannot be migrated via API. Make sure that entities referenced by health rules (by name) exist on the destination.</p>
+    <p class="muted" style="font-size:12px">Tiers, nodes and business transactions are created by agents and cannot be migrated via API. Make sure that entities referenced by health rules (by name) exist on the destination. Transaction detection rules are imported with their scopes; tiers referenced by custom scopes must exist on the destination. Auto discovery rules (one per agent type) usually already exist on the destination - use <em>Overwrite</em> to replace them.</p>
     <div class="kinds" id="kinds"></div>
   </section>
 

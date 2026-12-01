@@ -1,4 +1,6 @@
 const KINDS = [
+  ['tx-auto', 'Auto Discovery Rules'],
+  ['tx-custom', 'Custom Match Rules'],
   ['schedules', 'Schedules'],
   ['actions', 'Actions'],
   ['health-rules', 'Health Rules'],
@@ -105,7 +107,7 @@ $('#loadInv').addEventListener('click', async () => {
       const items = inventory[k] || [];
       return `<div class="kind" data-kind="${k}">
         <h3>${label} (${items.length}) <a data-all>all</a></h3>
-        ${items.length ? items.map((i) => `<label><input type="checkbox" value="${i.id}" /> <span>${esc(i.name)}${i.enabled === false ? ' <span class="muted">(disabled)</span>' : ''}</span></label>`).join('') : '<span class="muted">None</span>'}
+        ${items.length ? items.map((i) => `<label><input type="checkbox" value="${esc(i.id)}" /> <span>${esc(i.name)}${i.enabled === false ? ' <span class="muted">(disabled)</span>' : ''}${i.detail ? `<br><span class="muted detail">${esc(i.detail)}</span>` : ''}</span></label>`).join('') : '<span class="muted">None</span>'}
       </div>`;
     }).join('');
     box.querySelectorAll('[data-all]').forEach((a) =>
@@ -150,7 +152,7 @@ function renderJob(job) {
 $('#migrate').addEventListener('click', async () => {
   const selection = {};
   document.querySelectorAll('#kinds .kind').forEach((k) => {
-    selection[k.dataset.kind] = [...k.querySelectorAll('input:checked')].map((c) => Number(c.value));
+    selection[k.dataset.kind] = [...k.querySelectorAll('input:checked')].map((c) => c.value);
   });
   const btn = $('#migrate');
   btn.disabled = true;
