@@ -1,4 +1,6 @@
 const KINDS = [
+  ['tx-scopes', 'Config 2.0 Scopes'],
+  ['tx-rules', 'Config 2.0 Rules'],
   ['tx-auto', 'Auto Discovery Rules'],
   ['tx-custom', 'Custom Match Rules'],
   ['schedules', 'Schedules'],

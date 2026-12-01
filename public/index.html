@@ -44,7 +44,7 @@
 <body>
 <header>
   <h1>AppDynamics Configuration Migrator</h1>
-  <p>Migrate transaction detection rules (auto discovery and custom match) and alerting configuration (schedules, actions, health rules, policies) between Controllers.</p>
+  <p>Migrate Config 2.0 business transaction scopes and rules, transaction detection rules (auto discovery and custom match) and alerting configuration (schedules, actions, health rules, policies) between Controllers.</p>
 </header>
 <main>
   <section class="grid2">
@@ -75,7 +75,7 @@
       <div><label>Destination application</label><select id="dstApp" disabled></select></div>
       <div style="flex:0"><button id="loadInv" class="secondary" disabled>Load configuration</button></div>
     </div>
-    <p class="muted" style="font-size:12px">Tiers, nodes and business transactions are created by agents and cannot be migrated via API. Make sure that entities referenced by health rules (by name) exist on the destination. Transaction detection rules are imported with their scopes; tiers referenced by custom scopes must exist on the destination. Auto discovery rules (one per agent type) usually already exist on the destination - use <em>Overwrite</em> to replace them.</p>
+    <p class="muted" style="font-size:12px">Tiers, nodes and business transactions are created by agents and cannot be migrated via API. Make sure that entities referenced by health rules (by name) exist on the destination. Transaction detection rules are imported with their scopes; tiers referenced by custom scopes must exist on the destination. Auto discovery rules (one per agent type) usually already exist on the destination - use <em>Overwrite</em> to replace them. Config 2.0 scopes are migrated before Config 2.0 rules; each rule is placed into the destination scope with the same name (migrate the scope too if it does not exist). Scope tiers are matched by tier name.</p>
     <div class="kinds" id="kinds"></div>
   </section>
 
