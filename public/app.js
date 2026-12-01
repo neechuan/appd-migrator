@@ -3,6 +3,8 @@ const KINDS = [
   ['tx-rules', 'Config 2.0 Rules'],
   ['tx-auto', 'Auto Discovery Rules'],
   ['tx-custom', 'Custom Match Rules'],
+  ['backend-detection', 'Backend Detection Rules'],
+  ['custom-exit-points', 'Custom Exit Points'],
   ['schedules', 'Schedules'],
   ['actions', 'Actions'],
   ['health-rules', 'Health Rules'],
