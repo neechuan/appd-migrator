@@ -7,7 +7,7 @@ It covers the APM, browser and mobile application steps of the Config Exporter r
 ## Features at a glance
 
 - **Application types:** APM, Browser (BRUM) and Mobile (MRUM) applications. The UI groups them, and each type gets the sections its runbook steps call for.
-- **21 configuration sections**, deployed in runbook order:
+- **24 configuration sections**, deployed in runbook order:
   - APM agent settings: app agent properties, call graph, error detection, JMX rules, slow transaction thresholds
   - metric baselines
   - browser and mobile EUM configuration
@@ -16,7 +16,7 @@ It covers the APM, browser and mobile application steps of the Config Exporter r
   - backend detection rules and custom exit points
   - service endpoint detection and custom service endpoints
   - information points
-  - alerting: schedules, actions, health rules, policies
+  - alerting: email and HTTP request templates, schedules, actions, health rules, policies, action suppressions
 - **Conflict handling:** skip, overwrite, or create a renamed copy. References to renamed items (actions, health rules, schedules, scopes, baselines) are updated automatically.
 - **Cross-Controller matching:**
   - Ids are rebuilt for the destination.
@@ -35,6 +35,7 @@ It covers the APM, browser and mobile application steps of the Config Exporter r
 | Instrumentation settings | Error detection, JMX rules, slow transaction thresholds, service endpoint detection, custom service endpoints, information points. |
 | Application settings | App agent properties, call graph settings, metric baselines (renames update health rule references). |
 | Backends | Backend detection rules and custom exit points. |
+| Alerting dependencies | Email and HTTP request action templates (account-wide), action suppressions; renamed templates are rewritten into actions, renamed health rules into suppressions. `npm test` unit/engine tests. |
 | Earlier | Config 2.0 scopes and rules, transaction detection rules, alerting (schedules, actions, health rules, policies). |
 
 ## Quick start
@@ -44,6 +45,7 @@ Requirements: Node.js 18+ and an API client on each Controller (see [Permissions
 ```bash
 npm install
 npm start            # http://localhost:3000  (PORT=xxxx to change)
+npm test             # unit and engine tests (no Controller needed)
 ```
 
 1. Enter the **Source** and **Destination** Controller URL, account name, API client name and client secret, then click **Connect**. For an HTTPS Controller with a self-signed or internal-CA certificate, or one that requires client certificates, open **TLS / SSL settings** on that card first (see [HTTPS and TLS](#https-and-tls)). **Save to .env** stores the details so you don't need to retype them (see [Credentials](#credentials)).
@@ -60,9 +62,9 @@ The sections offered depend on the application type, following the runbook:
 
 | Application type | Sections (in deploy order) |
 |---|---|
-| **APM** (runbook 3.2) | all of rows 1–6 and 9–21 below |
-| **Browser** (runbook 3.3) | Metric Baselines, Browser EUM Configs, Schedules, Actions, Health Rules, Policies |
-| **Mobile** (runbook 3.5) | Metric Baselines, Mobile EUM Configs, Schedules, Actions, Health Rules, Policies |
+| **APM** (runbook 3.2) | all of rows 1–6 and 9–24 below |
+| **Browser** (runbook 3.3) | Metric Baselines, Browser EUM Configs, rows 18–24 (alerting) |
+| **Mobile** (runbook 3.5) | Metric Baselines, Mobile EUM Configs, rows 18–24 (alerting) |
 
 The source and destination must be the same type; the server rejects a mix.
 
@@ -87,7 +89,9 @@ Items are listed and deployed in this order (the runbook order):
 | 15 | Service Endpoint Detection | agent type + entry point type | Only modified auto-detection settings are listed. |
 | 16 | Custom Service Endpoints | tier + name | The tier must already exist on the destination. |
 | 17 | Information Points | name | |
-| 18–21 | Schedules, Actions, Health Rules, Policies | name | All application types, via the Alert & Respond REST API v1. Health rules that API can't read (some EUM rule types) are migrated through the XML health rule import/export API instead. |
+| 18–19 | Email Templates, HTTP Request Templates | name | Account-wide (the same list for every application), via the Configuration Import/Export API (`/controller/actiontemplate`). Deployed before actions, which refer to them by name. |
+| 20–23 | Schedules, Actions, Health Rules, Policies | name | All application types, via the Alert & Respond REST API v1. Health rules that API can't read (some EUM rule types) are migrated through the XML health rule import/export API instead. |
+| 24 | Action Suppressions | name | Alert & Respond REST API v1. Affected tiers, nodes and BTs are referenced by name, so they must exist on the destination. |
 
 ### When the name already exists on the destination
 
@@ -107,7 +111,9 @@ Items are listed and deployed in this order (the runbook order):
 
 - **Ids are rebuilt for the destination.** Ids are specific to each Controller, so every payload is rebuilt with destination ids. Child objects (method definitions, match conditions, data gatherers and so on) are created fresh.
 - **References are updated after renames.** When an item is renamed, anything else in the same run that refers to it is updated:
+  - action → email / HTTP request template
   - policy → action and health rule
+  - action suppression → health rule
   - health rule → schedule and baseline (`baselineName`)
   - Config 2.0 rule → scope
 - **Baseline names are cleaned up.** The Controller only allows letters, digits, spaces, `_` and `-` (max 50 characters), so a ` (migrated)` suffix becomes ` migrated`.
@@ -130,6 +136,7 @@ Items are listed and deployed in this order (the runbook order):
 - **APM, browser and mobile applications only.** Database, server & infrastructure, analytics and API monitoring applications (runbook 3.4, 3.6, 3.7) aren't offered.
 - **Browser and mobile apps are not created.** The destination browser or mobile application must already exist. Mobile apps (platforms and bundle ids) only appear after their agents report, so sampling for them can only be migrated afterwards.
 - **Mobile EUM configuration writes are untested.** The mobile save calls mirror the Controller UI, but the test Controllers had no mobile apps that could safely be changed. Browser EUM configuration was tested end to end against SaaS. Check mobile results in the Controller UI after the first migration.
+- **Action templates are account-wide and not yet tested against a live Controller.** Templates are imported one at a time; identical templates are left alone. Whether **Overwrite** replaces an existing template depends on the Controller's import behaviour: if it rejects the import, the item fails with the Controller's message, so use **Create renamed copy** instead (actions are updated to the new name).
 - **Not migrated for EUM:** browser/mobile app creation, the APM ↔ EUM app integration (runbook *EUM APP INTEGRATION* step), source maps, dSYM/ProGuard/mapping files, and the account-wide EUM preferences.
 - **Items are added or updated, never deleted.** Nothing is removed from the destination. Destination-only JMX rules and agent properties are kept.
 - **Thresholds keep destination per-BT overrides.** Slow transaction thresholds are applied as application defaults (`applyToAllTransactions=false`), so per-BT thresholds on the destination are not overwritten.
@@ -137,7 +144,7 @@ Items are listed and deployed in this order (the runbook order):
   - Error detection has no Ruby support, because the Controller has no save endpoint for it.
   - Call graph covers only the agent types on the Controller's Call Graph Settings page.
 - **Some modified defaults can be missed.** "Modified" defaults are detected by a version number above 0. A default that was changed and then changed back still counts as modified. A default changed in a way that doesn't bump the version won't be listed, but it can still be migrated by overwriting.
-- **Not included:** controller-level configuration (users, roles, groups, email/HTTP templates, licence rules), custom dashboards, analytics searches and metrics, DB collectors, custom metrics, and the runbook's *BT CONFIG* step.
+- **Not included:** controller-level configuration (users, roles, groups, licence rules), custom dashboards, analytics searches and metrics, DB collectors, custom metrics, and the runbook's *BT CONFIG* step.
 - **Internal APIs.** Most settings use the Controller's internal `restui` API, the same one the Controller web UI uses, because the public Configuration Import/Export API doesn't cover them. These endpoints are undocumented and may change between Controller versions. The endpoints and payloads were taken from the Controller's own UI and tested against an on-premises Controller (APM) and SaaS (browser).
 - **TLS:** passphrase-protected client keys, PKCS#12 (`.p12`/`.pfx`) files and outbound HTTP proxies aren't supported. Convert keys and certificates to unencrypted PEM.
 - **Single user, local only.** Jobs and sessions are kept in memory and lost on restart. There is no authentication, and the server only listens on `127.0.0.1`.
@@ -215,6 +222,7 @@ Plain `http://` Controller URLs still work as before.
 │                      exit points, BT mapper │
 │  eum.js              browser & mobile EUM   │
 │                      configuration          │
+│  templates.js        email/HTTP templates   │
 │  healthrulexml.js    XML health rule        │
 │                      fallback               │
 ├─────────────────────────────────────────────┤
@@ -244,6 +252,7 @@ Plain `http://` Controller URLs still work as before.
 | [lib/instrumentation.js](lib/instrumentation.js) | Handlers for error detection, JMX rules, slow transaction thresholds, service endpoint detection, custom service endpoints and information points. |
 | [lib/backends.js](lib/backends.js) | Handlers for backend detection rules and custom exit points, plus the business transaction mapper (tier + BT name). |
 | [lib/eum.js](lib/eum.js) | Handlers for browser EUM configuration sections and mobile EUM configuration (settings, network requests, per-mobile-app sampling). |
+| [lib/templates.js](lib/templates.js) | Email and HTTP request action templates: export/import, identical-template detection, import response checks. |
 | [lib/healthrulexml.js](lib/healthrulexml.js) | XML health rule fallback: detecting unsupported rules, rewriting names and references, checking import responses. |
 | [lib/transport.js](lib/transport.js) | Dependency-free HTTP(S) client used for all Controller calls. Gives each Controller its own HTTPS agent with its TLS settings, serializes JSON, form and multipart bodies, follows redirects like `fetch` (without forwarding credentials to another origin), and turns network and TLS errors into messages with hints. |
 | [lib/envstore.js](lib/envstore.js) | Reads and writes saved connections, including TLS settings, in `.env` without extra dependencies. |
@@ -286,7 +295,8 @@ To add a new configuration type:
 | Authentication | `POST /controller/api/oauth/access_token` (client credentials) |
 | Applications, tiers, BTs | `/controller/rest/applications…?output=JSON` |
 | Browser and mobile applications | `/controller/restui/eumApplications/{getEumWebApplications,getAllMobileApplicationsData,getAllMobileApplications}` |
-| Alerting | `/controller/alerting/rest/v1/applications/{id}/{schedules,actions,health-rules,policies}` |
+| Alerting | `/controller/alerting/rest/v1/applications/{id}/{schedules,actions,health-rules,policies,action-suppressions}` |
+| Action templates | `/controller/actiontemplate/{email,httprequest}` (JSON import/export, account-wide) |
 | Health rules (XML fallback) | `/controller/healthrules/{id}` (XML import/export) |
 | Transaction detection | `/controller/transactiondetection/{id}/{auto,custom}` (XML import/export) |
 | Config 2.0 | `/controller/restui/transactionConfigProto/*` |

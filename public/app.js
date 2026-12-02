@@ -16,10 +16,13 @@ const KINDS = [
   ['service-endpoint-detection', 'Service Endpoint Detection'],
   ['custom-service-endpoints', 'Custom Service Endpoints'],
   ['information-points', 'Information Points'],
+  ['email-templates', 'Email Templates (account-wide)'],
+  ['http-templates', 'HTTP Request Templates (account-wide)'],
   ['schedules', 'Schedules'],
   ['actions', 'Actions'],
   ['health-rules', 'Health Rules'],
   ['policies', 'Policies'],
+  ['action-suppressions', 'Action Suppressions'],
 ];
 const state = { sessionId: null, connected: { source: false, destination: false }, apps: { source: [], destination: [] } };
 const APP_TYPES = [['APM', 'APM applications'], ['BROWSER', 'Browser applications'], ['MOBILE', 'Mobile applications']];
