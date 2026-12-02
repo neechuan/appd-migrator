@@ -2,15 +2,16 @@ const express = require('express');
 const path = require('path');
 const crypto = require('crypto');
 const { ControllerClient } = require('./lib/controller');
-const { ENV_PATH, getConnection, saveConnection } = require('./lib/envstore');
-const { KINDS, jobs, newJob, runMigration, listInventory, errInfo } = require('./lib/migrate');
+const { ENV_PATH, getConnection, saveConnection, tlsOptions } = require('./lib/envstore');
+const { kindsFor, jobs, newJob, runMigration, listInventory, errInfo } = require('./lib/migrate');
 
 const app = express();
 app.use(express.json({ limit: '5mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 // Credentials stay server-side; the browser only gets a session handle.
-const sessions = new Map(); // sessionId -> { source?: ControllerClient, destination?: ControllerClient }
+// sessionId -> { source?, destination?: ControllerClient, appTypes: { source?, destination?: Map(appId -> APM|BROWSER|MOBILE) } }
+const sessions = new Map();
 
 function getSession(req) {
   const sid = req.get('X-Session-Id');
@@ -25,7 +26,7 @@ function sendErr(res, e) {
 
 app.post('/api/session', (_req, res) => {
   const id = crypto.randomUUID();
-  sessions.set(id, {});
+  sessions.set(id, { appTypes: {} });
   res.json({ sessionId: id });
 });
 
@@ -46,7 +47,7 @@ app.post('/api/config/:role', (req, res) => {
   if (!ROLES.includes(role)) return res.status(400).json({ error: 'Bad role' });
   const { url = '', account = '', clientName = '', clientSecret = '' } = req.body || {};
   try {
-    saveConnection(role, { url, account, clientName, clientSecret });
+    saveConnection(role, { url, account, clientName, clientSecret, ...tlsOptions(req.body) });
     res.json({ ok: true, path: ENV_PATH });
   } catch (e) {
     res.status(500).json({ error: `Could not write .env: ${e.message}` });
@@ -65,25 +66,33 @@ app.post('/api/connect/:role', async (req, res) => {
   if (!url || !account || !clientName || !clientSecret) {
     return res.status(400).json({ error: 'url, account, clientName and clientSecret are required' });
   }
-  const client = new ControllerClient({ url, account, clientName, clientSecret });
+  const tls = tlsOptions(req.body);
+  let client;
+  try {
+    client = new ControllerClient({ url, account, clientName, clientSecret, tls });
+  } catch (e) {
+    return res.status(400).json({ error: e.message });
+  }
   try {
     await client.getToken();
-    const apps = await client.listApplications();
+    const apps = await client.listAllApplications();
     s[role] = client;
-    res.json({ ok: true, applications: apps.map((a) => ({ id: a.id, name: a.name })) });
+    s.appTypes[role] = new Map(apps.map((a) => [String(a.id), a.type]));
+    res.json({ ok: true, applications: apps, tlsInsecure: tls.insecure && /^https:/i.test(url) });
   } catch (e) {
     sendErr(res, e);
   }
 });
 
-// Inventory of alerting config for a source app.
+// Inventory of migratable configuration for an application (kinds depend on its type).
 app.get('/api/inventory/:role/:appId', async (req, res) => {
   const s = getSession(req);
   const client = s && s[req.params.role];
   if (!client) return res.status(400).json({ error: `Not connected to ${req.params.role}` });
+  const appType = s.appTypes[req.params.role]?.get(String(req.params.appId)) || 'APM';
   const out = {};
   const errors = [];
-  for (const kind of KINDS) {
+  for (const kind of kindsFor(appType)) {
     try {
       out[kind] = await listInventory(client, req.params.appId, kind);
     } catch (e) {
@@ -91,7 +100,7 @@ app.get('/api/inventory/:role/:appId', async (req, res) => {
       errors.push({ kind, ...errInfo(e) });
     }
   }
-  res.json({ inventory: out, errors });
+  res.json({ appType, inventory: out, errors });
 });
 
 app.post('/api/migrate', (req, res) => {
@@ -99,8 +108,11 @@ app.post('/api/migrate', (req, res) => {
   if (!s?.source || !s?.destination) return res.status(400).json({ error: 'Connect both controllers first' });
   const { srcAppId, dstAppId, selection, conflict, renameSuffix, dryRun } = req.body || {};
   if (!srcAppId || !dstAppId || !selection) return res.status(400).json({ error: 'srcAppId, dstAppId and selection are required' });
+  const srcType = s.appTypes.source?.get(String(srcAppId)) || 'APM';
+  const dstType = s.appTypes.destination?.get(String(dstAppId)) || 'APM';
+  if (srcType !== dstType) return res.status(400).json({ error: `Source is a ${srcType} application but destination is ${dstType}: both must be the same type` });
   const job = newJob();
-  runMigration(job, s.source, s.destination, { srcAppId, dstAppId, selection, conflict, renameSuffix, dryRun });
+  runMigration(job, s.source, s.destination, { srcAppId, dstAppId, selection, conflict, renameSuffix, dryRun, appType: srcType });
   res.json({ jobId: job.id });
 });
 

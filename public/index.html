@@ -29,6 +29,11 @@
   .kind h3 a { font-size:11px; color:var(--accent); cursor:pointer; font-weight:400; }
   .kind label { display:flex; gap:6px; color:var(--fg); font-size:12px; margin:2px 0; align-items:flex-start; }
   .kind input { width:auto; margin-top:2px; }
+  details.tls { margin-top:10px; font-size:12px; }
+  details.tls summary { cursor:pointer; color:var(--accent); }
+  details.tls .hint { margin:6px 0 0; font-size:11px; }
+  label.check { display:flex; gap:6px; align-items:center; color:var(--fg); }
+  label.check input { width:auto; }
   .row { display:flex; gap:12px; align-items:end; flex-wrap:wrap; }
   .row > div { flex:1; min-width:160px; }
   .steps { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
@@ -44,7 +49,7 @@
 <body>
 <header>
   <h1>AppDynamics Configuration Migrator</h1>
-  <p>Migrate app agent properties, call graph settings, error detection, JMX rules, slow transaction thresholds, metric baselines, Config 2.0 business transaction scopes and rules, transaction detection rules (auto discovery and custom match), backend detection rules, custom exit points, service endpoint detection, custom service endpoints, information points and alerting configuration (schedules, actions, health rules, policies) between Controllers.</p>
+  <p>Migrate APM, browser and mobile application configuration between Controllers: app agent properties, call graph settings, error detection, JMX rules, slow transaction thresholds, metric baselines, Config 2.0 business transaction scopes and rules, transaction detection rules (auto discovery and custom match), backend detection rules, custom exit points, service endpoint detection, custom service endpoints, information points, browser and mobile EUM configuration and alerting configuration (schedules, actions, health rules, policies).</p>
 </header>
 <main>
   <section class="grid2">
@@ -54,6 +59,15 @@
       <label>Account name</label><input name="account" placeholder="customer1" />
       <label>API client name</label><input name="clientName" />
       <label>Client secret</label><input name="clientSecret" type="password" />
+      <details class="tls">
+        <summary>TLS / SSL settings (HTTPS Controllers)</summary>
+        <p class="muted hint">Publicly trusted certificates need nothing here. For a self-signed or internal-CA certificate, give the CA file or trust the OS certificate store. File paths are on the machine running this app.</p>
+        <label>CA certificate file (PEM)</label><input name="caFile" placeholder="/path/to/controller-ca.pem" />
+        <label class="check"><input type="checkbox" name="useSystemCa" /> Trust OS certificate store (e.g. macOS keychain)</label>
+        <label>Client certificate file (PEM, mutual TLS)</label><input name="certFile" placeholder="/path/to/client.crt" />
+        <label>Client key file (PEM, mutual TLS)</label><input name="keyFile" placeholder="/path/to/client.key" />
+        <label class="check"><input type="checkbox" name="insecure" /> Skip certificate verification (insecure)</label>
+      </details>
       <div style="margin-top:10px"><button class="connect">Connect</button> <button class="save secondary">Save to .env</button></div>
       <div class="status muted">Not connected</div>
     </div>
@@ -63,6 +77,15 @@
       <label>Account name</label><input name="account" />
       <label>API client name</label><input name="clientName" />
       <label>Client secret</label><input name="clientSecret" type="password" />
+      <details class="tls">
+        <summary>TLS / SSL settings (HTTPS Controllers)</summary>
+        <p class="muted hint">Publicly trusted certificates need nothing here. For a self-signed or internal-CA certificate, give the CA file or trust the OS certificate store. File paths are on the machine running this app.</p>
+        <label>CA certificate file (PEM)</label><input name="caFile" placeholder="/path/to/controller-ca.pem" />
+        <label class="check"><input type="checkbox" name="useSystemCa" /> Trust OS certificate store (e.g. macOS keychain)</label>
+        <label>Client certificate file (PEM, mutual TLS)</label><input name="certFile" placeholder="/path/to/client.crt" />
+        <label>Client key file (PEM, mutual TLS)</label><input name="keyFile" placeholder="/path/to/client.key" />
+        <label class="check"><input type="checkbox" name="insecure" /> Skip certificate verification (insecure)</label>
+      </details>
       <div style="margin-top:10px"><button class="connect">Connect</button> <button class="save secondary">Save to .env</button></div>
       <div class="status muted">Not connected</div>
     </div>
@@ -75,7 +98,7 @@
       <div><label>Destination application</label><select id="dstApp" disabled></select></div>
       <div style="flex:0"><button id="loadInv" class="secondary" disabled>Load configuration</button></div>
     </div>
-    <p class="muted" style="font-size:12px">Tiers, nodes and business transactions are created by agents and cannot be migrated via API. Make sure that entities referenced by health rules (by name) exist on the destination. Transaction detection rules are imported with their scopes; tiers referenced by custom scopes must exist on the destination. Auto discovery rules (one per agent type) usually already exist on the destination - use <em>Overwrite</em> to replace them. Config 2.0 scopes are migrated before Config 2.0 rules; each rule is placed into the destination scope with the same name (migrate the scope too if it does not exist). Scope tiers are matched by tier name. Backend detection rules and custom exit points are migrated at application level and matched by agent type and name; only custom and modified default backend detection rules are listed. Default rules always exist on the destination - use <em>Overwrite</em> to apply them. Business transactions referenced by custom exit points are matched by tier and name. App agent properties and call graph settings are application-level settings per agent type that always exist on the destination - use <em>Overwrite</em> to apply them; agent properties are matched by property name (properties missing on the destination are added, others are kept). Metric baselines are matched by name; renamed copies use a suffix stripped of characters baselines do not allow, and health rules are updated to reference them. Error detection, slow transaction thresholds and service endpoint detection are update-only settings (use <em>Overwrite</em>); thresholds are applied as application defaults without overwriting per-transaction thresholds, and per-transaction error settings are matched by tier and business transaction name. Only modified service endpoint detection settings are listed. JMX rule collections and information points are matched by name; custom service endpoints by tier and name (the tier must exist on the destination).</p>
+    <p class="muted" style="font-size:12px">APM, browser and mobile applications are supported; the destination must be the same type as the source, and the sections shown depend on the type. Browser and mobile EUM configuration sections are update-only (use <em>Overwrite</em>); the JavaScript agent snippet, app key and beacon URLs of the destination browser app are kept. Mobile sampling is per mobile app, matched by platform and bundle id (the mobile app must already report to the destination). Tiers, nodes and business transactions are created by agents and cannot be migrated via API. Make sure that entities referenced by health rules (by name) exist on the destination. Transaction detection rules are imported with their scopes; tiers referenced by custom scopes must exist on the destination. Auto discovery rules (one per agent type) usually already exist on the destination - use <em>Overwrite</em> to replace them. Config 2.0 scopes are migrated before Config 2.0 rules; each rule is placed into the destination scope with the same name (migrate the scope too if it does not exist). Scope tiers are matched by tier name. Backend detection rules and custom exit points are migrated at application level and matched by agent type and name; only custom and modified default backend detection rules are listed. Default rules always exist on the destination - use <em>Overwrite</em> to apply them. Business transactions referenced by custom exit points are matched by tier and name. App agent properties and call graph settings are application-level settings per agent type that always exist on the destination - use <em>Overwrite</em> to apply them; agent properties are matched by property name (properties missing on the destination are added, others are kept). Metric baselines are matched by name; renamed copies use a suffix stripped of characters baselines do not allow, and health rules are updated to reference them. Error detection, slow transaction thresholds and service endpoint detection are update-only settings (use <em>Overwrite</em>); thresholds are applied as application defaults without overwriting per-transaction thresholds, and per-transaction error settings are matched by tier and business transaction name. Only modified service endpoint detection settings are listed. JMX rule collections and information points are matched by name; custom service endpoints by tier and name (the tier must exist on the destination).</p>
     <div class="kinds" id="kinds"></div>
   </section>
 

@@ -5,6 +5,8 @@ const KINDS = [
   ['jmx-rules', 'JMX Rules'],
   ['tx-thresholds', 'Slow Transaction Thresholds'],
   ['baselines', 'Metric Baselines'],
+  ['browser-config', 'Browser EUM Configs'],
+  ['mobile-config', 'Mobile EUM Configs'],
   ['tx-scopes', 'Config 2.0 Scopes'],
   ['tx-rules', 'Config 2.0 Rules'],
   ['tx-auto', 'Auto Discovery Rules'],
@@ -19,7 +21,8 @@ const KINDS = [
   ['health-rules', 'Health Rules'],
   ['policies', 'Policies'],
 ];
-const state = { sessionId: null, connected: { source: false, destination: false } };
+const state = { sessionId: null, connected: { source: false, destination: false }, apps: { source: [], destination: [] } };
+const APP_TYPES = [['APM', 'APM applications'], ['BROWSER', 'Browser applications'], ['MOBILE', 'Mobile applications']];
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -49,11 +52,21 @@ function clientLog(level, msg) {
 }
 
 function fillApps(select, apps) {
-  select.innerHTML = apps
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .map((a) => `<option value="${a.id}">${esc(a.name)} (${a.id})</option>`)
-    .join('');
-  select.disabled = false;
+  const keep = select.value;
+  select.innerHTML = APP_TYPES.map(([type, label]) => {
+    const list = apps.filter((a) => a.type === type).sort((a, b) => a.name.localeCompare(b.name));
+    return list.length ? `<optgroup label="${label}">${list.map((a) => `<option value="${a.id}">${esc(a.name)} (${a.id})</option>`).join('')}</optgroup>` : '';
+  }).join('');
+  if ([...select.options].some((o) => o.value === keep)) select.value = keep;
+  select.disabled = !apps.length;
+}
+
+const appType = (role, id) => state.apps[role].find((a) => String(a.id) === String(id))?.type || 'APM';
+
+/** Destination choices are limited to applications of the same type as the selected source. */
+function fillDestination() {
+  const type = state.connected.source ? appType('source', $('#srcApp').value) : null;
+  fillApps($('#dstApp'), state.apps.destination.filter((a) => !type || a.type === type));
 }
 
 function updateButtons() {
@@ -62,11 +75,18 @@ function updateButtons() {
   $('#migrate').disabled = !both || !document.querySelector('#kinds input[type=checkbox]:checked');
 }
 
+/** Connection form values; checkboxes become booleans. */
+function cardValues(card) {
+  const out = {};
+  card.querySelectorAll('input[name]').forEach((i) => (out[i.name] = i.type === 'checkbox' ? i.checked : i.value.trim()));
+  return out;
+}
+
 document.querySelectorAll('[data-role]').forEach((card) => {
   $('.save', card).addEventListener('click', async () => {
     const role = card.dataset.role;
     const body = {};
-    card.querySelectorAll('input').forEach((i) => (body[i.name] = i.value.trim()));
+    Object.assign(body, cardValues(card));
     const status = $('.status', card);
     try {
       const { path } = await api('POST', `/api/config/${role}`, body);
@@ -88,16 +108,19 @@ document.querySelectorAll('[data-role]').forEach((card) => {
   $('.connect', card).addEventListener('click', async () => {
     const role = card.dataset.role;
     const body = {};
-    card.querySelectorAll('input').forEach((i) => (body[i.name] = i.value.trim()));
+    Object.assign(body, cardValues(card));
     const status = $('.status', card);
     status.className = 'status muted';
     status.textContent = 'Connecting…';
     try {
-      const { applications } = await api('POST', `/api/connect/${role}`, body);
+      const { applications, tlsInsecure } = await api('POST', `/api/connect/${role}`, body);
+      if (tlsInsecure) clientLog('warn', `${role}: certificate verification is OFF for ${body.url} - connection is not protected against impersonation`);
       state.connected[role] = true;
       status.className = 'status ok';
       status.textContent = `Connected - ${applications.length} application(s)`;
-      fillApps(role === 'source' ? $('#srcApp') : $('#dstApp'), applications);
+      state.apps[role] = applications;
+      if (role === 'source') fillApps($('#srcApp'), applications);
+      fillDestination();
       clientLog('info', `Connected to ${role} controller ${body.url}`);
     } catch (e) {
       state.connected[role] = false;
@@ -109,6 +132,13 @@ document.querySelectorAll('[data-role]').forEach((card) => {
   });
 });
 
+// Changing the source application changes which sections apply and which destinations are compatible.
+$('#srcApp').addEventListener('change', () => {
+  fillDestination();
+  $('#kinds').innerHTML = '';
+  updateButtons();
+});
+
 $('#loadInv').addEventListener('click', async () => {
   const appId = $('#srcApp').value;
   const box = $('#kinds');
@@ -116,7 +146,7 @@ $('#loadInv').addEventListener('click', async () => {
   try {
     const { inventory, errors } = await api('GET', `/api/inventory/source/${appId}`);
     errors.forEach((e) => clientLog('error', `List ${e.kind}: ${e.message}`));
-    box.innerHTML = KINDS.map(([k, label]) => {
+    box.innerHTML = KINDS.filter(([k]) => k in inventory).map(([k, label]) => {
       const items = inventory[k] || [];
       return `<div class="kind" data-kind="${k}">
         <h3>${label} (${items.length}) <a data-all>all</a></h3>
@@ -198,7 +228,9 @@ $('#migrate').addEventListener('click', async () => {
     const saved = await api('GET', '/api/config');
     for (const [role, cfg] of Object.entries(saved)) {
       const card = document.querySelector(`[data-role="${role}"]`);
-      for (const f of ['url', 'account', 'clientName']) if (cfg[f]) $(`input[name=${f}]`, card).value = cfg[f];
+      for (const f of ['url', 'account', 'clientName', 'caFile', 'certFile', 'keyFile']) if (cfg[f]) $(`input[name=${f}]`, card).value = cfg[f];
+      for (const f of ['useSystemCa', 'insecure']) $(`input[name=${f}]`, card).checked = Boolean(cfg[f]);
+      if (cfg.caFile || cfg.certFile || cfg.useSystemCa || cfg.insecure) $('details.tls', card).open = true;
       if (cfg.hasSecret) $('input[name=clientSecret]', card).placeholder = '(saved in .env - leave blank to use)';
     }
   } catch (e) {

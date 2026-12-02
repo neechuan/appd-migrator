@@ -1,7 +1,7 @@
 {
   "name": "appd-migrator",
   "version": "0.1.0",
-  "description": "Migrate AppDynamics APM application configuration (agent settings, instrumentation, transaction detection, backends, baselines, alerting) between Controllers",
+  "description": "Migrate AppDynamics APM, browser and mobile application configuration (agent settings, instrumentation, transaction detection, backends, EUM configuration, baselines, alerting) between Controllers",
   "main": "server.js",
   "type": "commonjs",
   "scripts": {
