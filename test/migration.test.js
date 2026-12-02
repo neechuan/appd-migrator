@@ -91,3 +91,63 @@ test('runMigration renames a conflicting template and rewrites it into actions; 
   assert.equal(created.find((c) => c.kind === 'action-suppressions').body.name, 'Maint');
   assert.deepEqual(job.results.map((r) => r.action), ['renamed', 'created', 'created']);
 });
+
+const dc = require('../lib/datacollectors');
+const pojoCollector = () => ({
+  type: 'pojo', id: 7928, version: 2, name: 'SaveUser', applicationId: 7576, attachToNewDiscoveredBTs: true, enabledForApm: true, enabledForAnalytics: true,
+  definition: { id: 427, version: 0, matchType: 'MATCHES_CLASS', className: 'com.x.UserController', methodName: 'save' },
+  methodDataGathererConfigs: [
+    { id: 750, version: 1, name: 'FirstName', position: 0, analyticsTypeConfig: { fieldName: 'FirstName', applicationId: 7576 } },
+    { id: 751, version: 1, name: 'Surname', position: 1, analyticsTypeConfig: null },
+  ],
+  btIds: [10, 11],
+});
+
+test('data collector payload: new collectors drop Controller ids and point at the destination app', () => {
+  const c = dc.buildCollector(pojoCollector(), { name: 'SaveUser', appId: 42 });
+  assert.equal(c.id, undefined);
+  assert.equal(c.btIds, undefined);
+  assert.equal(c.applicationId, 42);
+  assert.equal(c.definition.id, null);
+  assert.deepEqual(c.methodDataGathererConfigs.map((m) => m.id), [null, null]);
+  assert.equal(c.methodDataGathererConfigs[0].analyticsTypeConfig.applicationId, 42);
+});
+
+test('data collector payload: updates reuse destination ids for the collector, definition and same-named fields', () => {
+  const existing = { ...pojoCollector(), id: 5, version: 9, definition: { id: 77, version: 3 }, methodDataGathererConfigs: [{ id: 60, version: 4, name: 'Surname' }] };
+  const c = dc.buildCollector(pojoCollector(), { name: 'SaveUser', appId: 42, existing });
+  assert.deepEqual([c.id, c.version, c.definition.id, c.definition.version], [5, 9, 77, 3]);
+  assert.deepEqual(c.methodDataGathererConfigs.map((m) => [m.name, m.id, m.version]), [['FirstName', null, 0], ['Surname', 60, 4]]);
+});
+
+test('data collector deploy: create applies mapped BTs and warns about missing ones', async () => {
+  const calls = [];
+  const dst = { createDataCollector: async (config, ids) => calls.push({ config, ids }) };
+  const btMap = async (ids) => ({ ids: ids.filter((i) => i === 10).map(() => 100), missing: ['web: /checkout'] });
+  const res = await dc.HANDLERS['data-collectors'].deploy(dst, 42, { item: { config: pojoCollector() }, body: { name: 'SaveUser' } }, { btMap });
+  assert.deepEqual(calls[0].ids, [100]);
+  assert.equal(res.warn, true);
+  assert.match(res.detail, /applied to 1 BT.*web: \/checkout/);
+});
+
+test('data collector deploy: update only applies BTs not already assigned, and rejects a type clash', async () => {
+  const calls = [];
+  const dst = { updateDataCollector: async (c) => calls.push(['update', c.id]), applyDataCollectorToBTs: async (type, id, ids) => calls.push(['apply', type, id, ids]) };
+  const btMap = async () => ({ ids: [100, 101], missing: [] });
+  const h = dc.HANDLERS['data-collectors'];
+  const existing = { ...pojoCollector(), id: 5, btIds: [100] };
+  await h.deploy(dst, 42, { item: { config: pojoCollector() }, body: { name: 'SaveUser' }, existing }, { btMap });
+  assert.deepEqual(calls, [['update', 5], ['apply', 'pojo', 5, [101]]]);
+  await assert.rejects(h.deploy(dst, 42, { item: { config: pojoCollector() }, body: { name: 'SaveUser' }, existing: { ...existing, type: 'http' } }, { btMap }), /HTTP data collector/);
+});
+
+test('HTTP data collector BT assignment uses the comma-separated GET form of the Controller UI', async () => {
+  const { ControllerClient } = require('../lib/controller');
+  const client = new ControllerClient({ url: 'https://c.example.com' });
+  const seen = [];
+  client.request = async (method, path, body) => seen.push([method, path, body]);
+  await client.applyDataCollectorToBTs('http', 9, [1, 2]);
+  await client.createDataCollector({ type: 'http', name: 'x' }, [3]);
+  assert.deepEqual(seen[0], ['GET', '/controller/restui/HttpdcUiService/applyDataGathererConfigToBusinessTransactions/9/1,2', undefined]);
+  assert.deepEqual(seen[1], ['POST', '/controller/restui/HttpdcUiService/createHttpRequestDataGathererConfig', { httpRequestDataGathererConfig: { type: 'http', name: 'x' }, businessTransactionIds: [3] }]);
+});

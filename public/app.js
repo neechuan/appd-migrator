@@ -16,6 +16,7 @@ const KINDS = [
   ['service-endpoint-detection', 'Service Endpoint Detection'],
   ['custom-service-endpoints', 'Custom Service Endpoints'],
   ['information-points', 'Information Points'],
+  ['data-collectors', 'Data Collectors'],
   ['email-templates', 'Email Templates (account-wide)'],
   ['http-templates', 'HTTP Request Templates (account-wide)'],
   ['schedules', 'Schedules'],
